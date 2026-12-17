@@ -1,0 +1,10 @@
+{
+  "products": [
+    {"id":"rug-red","mode":"rug","name":"Anatolian Red 160x230","widthCm":160,"heightCm":230,"image":"assets/rug-photoreal-v1.png"},
+    {"id":"rug-blue","mode":"rug","name":"Blue 120x180","widthCm":120,"heightCm":180,"image":"assets/rug-blue.svg"},
+    {"id":"rug-neutral","mode":"rug","name":"Neutral 200x300","widthCm":200,"heightCm":300,"image":"assets/rug-neutral.svg"},
+    {"id":"picture-portrait","mode":"picture","name":"Portrait 50x70","widthCm":50,"heightCm":70,"image":"assets/picture-portrait.svg"},
+    {"id":"picture-wide","mode":"picture","name":"Wide 90x50","widthCm":90,"heightCm":50,"image":"assets/picture-wide.svg"},
+    {"id":"picture-square","mode":"picture","name":"Square 60x60","widthCm":60,"heightCm":60,"image":"assets/picture-square.svg"}
+  ]
+}

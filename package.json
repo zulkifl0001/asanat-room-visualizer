@@ -1,0 +1,1 @@
+{"name":"floor-studio-site","private":true,"type":"module","scripts":{"build":"node scripts/build-site.mjs","test":"node --test tests/*.test.mjs"}}

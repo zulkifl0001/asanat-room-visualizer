@@ -1,0 +1,9 @@
+work/
+.sites-runtime/
+node_modules/
+__pycache__/
+*.pyc
+
+.env
+dist/server/
+dist/.openai/

@@ -1,0 +1,67 @@
+import {texturePyramid,roomLight,renderFloor} from './floor-renderer.mjs';
+let textureLevels=null,lightField=null,lightRevision=-1,planeAnchor=null;
+import {availableQualityDetector,detectQuality} from './quality-detector.js';
+const qualityReady=availableQualityDetector();
+qualityReady.then(ready=>{if(ready&&!room)status('High-quality detection is ready. Photos are processed on your connected testing laptop.');});
+const $=id=>document.getElementById(id), canvas=$('canvas'), ctx=canvas.getContext('2d',{willReadFrequently:true});
+const makeCanvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
+let room=null,original=null,mask=null,texture=null,mode='',points=[],history=[],drawing=false,job=0,segmenter=null,busy=false,customImage=null,current='oak',frame=0,objectMask=null,boundary=null,maskRevision=0;
+const materials=[{id:'oak',name:'Natural oak',type:'wood',detail:'Warm · classic',src:'assets/wood.jpg',filter:'none'},{id:'walnut',name:'Smoked walnut',type:'wood',detail:'Rich · dramatic',src:'assets/wood.jpg',filter:'brightness(0.60) saturate(0.8)'},{id:'washed',name:'Washed oak',type:'wood',detail:'Light · airy',src:'assets/wood.jpg',filter:'saturate(0.3) brightness(1.3)'},{id:'marble',name:'Ivory marble',type:'stone',detail:'Soft · polished',src:'assets/marble.jpg',filter:'none'},{id:'checker',name:'Heritage check',type:'stone',detail:'Bold · timeless',src:'assets/checker.jpg',filter:'none'},{id:'silver',name:'Silver marble',type:'stone',detail:'Cool · understated',src:'assets/marble.jpg',filter:'saturate(0) brightness(0.8)'}];
+function status(s){$('status').textContent=s}
+function loadImage(src){return new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('Could not open this image. Try a JPG, PNG or WebP.'));im.src=src})}
+async function fileImage(file){if(!file) return null;if(file.size>20*1024*1024)throw new Error('Please choose an image smaller than 20 MB.');const url=URL.createObjectURL(file);try{return await loadImage(url)}finally{URL.revokeObjectURL(url)}}
+function cardList(filter='all'){const root=$('materials');root.replaceChildren();materials.filter(m=>filter==='all'||m.type===filter).forEach(m=>{const b=document.createElement('button');b.className='material'+(m.id===current?' active':'');b.setAttribute('aria-pressed',m.id===current);b.innerHTML=`<img src="${m.src}" style="filter:${m.filter}" alt=""><strong>${m.name}</strong><small>${m.detail}</small>`;b.onclick=()=>selectMaterial(m.id);root.append(b)})}
+let materialJob=0;
+async function selectMaterial(id){const m=materials.find(x=>x.id===id);if(!m)throw new Error('Unknown material');const t=++materialJob;try{const im=await loadImage(m.src);if(t!==materialJob)return;const c=makeCanvas(1024,1024),g=c.getContext('2d');g.filter=m.filter;g.drawImage(im,0,0,1024,1024);texture=g.getImageData(0,0,1024,1024);textureLevels=texturePyramid(texture);current=id;$('materialName').textContent=m.name;cardList(document.querySelector('[data-filter].active').dataset.filter);schedule()}catch(e){status(e.message)}}
+function remember(){if(!mask)return;history.push({mask:new Uint8ClampedArray(mask),boundary:boundary?new Uint8ClampedArray(boundary):null});maskRevision++;if(history.length>12)history.shift();$('undo').disabled=false}
+function setMode(m){mode=m;points=[];document.querySelectorAll('.toolbar button').forEach(b=>b.classList.toggle('active',b.id===m));$('outlineActions').hidden=m!=='outline';$('editHelp').hidden=!m;$('editHelp').textContent=m==='outline'?'Tap around the indoor floor only, including its corners. Apply the boundary to fill gaps and exclude everything outside it. Detected furniture stays protected.':m?'Drag over the photo to '+(m==='erase'?'remove flooring from furniture or edges.':'include missed floor areas.') :'';canvas.style.cursor=m?'crosshair':'default';schedule()}
+async function setRoom(im,label){job++;maskRevision++;planeAnchor=null;lightRevision=-1;objectMask=null;boundary=null;room=im;const k=Math.min(1,1000/im.width,1000/im.height);canvas.width=Math.round(im.width*k);canvas.height=Math.round(im.height*k);ctx.drawImage(im,0,0,canvas.width,canvas.height);original=ctx.getImageData(0,0,canvas.width,canvas.height);mask=new Uint8ClampedArray(canvas.width*canvas.height);history=[];$('empty').hidden=true;canvas.hidden=false;$('roomBar').hidden=false;$('previewLabel').hidden=false;$('roomLabel').textContent=label;$('stage').style.minHeight='0';['save','detect','outline','add','erase','compare'].forEach(id=>$(id).disabled=false);$('undo').disabled=true;setMode('');schedule();await detectFloor()}
+function runDetection(id){
+  if(!segmenter)segmenter=new Worker(new URL('./detection-worker.js',import.meta.url),{type:'module'});
+  const worker=segmenter;
+  return new Promise((resolve,reject)=>{
+    const cleanup=()=>{worker.removeEventListener('message',message);worker.removeEventListener('error',failed);};
+    const message=({data})=>{
+      if(data.id!==id)return;
+      if(data.type==='progress'){if(id===job)status(data.text);return;}
+      cleanup();if(data.type==='error')reject(new Error(data.message));else resolve(data);
+    };
+    const failed=()=>{cleanup();worker.terminate();segmenter=null;reject(new Error('Could not start the floor detector.'));};
+    worker.addEventListener('message',message);worker.addEventListener('error',failed);
+    const pixels=new Uint8ClampedArray(original.data);
+    worker.postMessage({id,pixels,width:canvas.width,height:canvas.height},[pixels.buffer]);
+  });
+}
+async function detectFloor(){
+  if(!room||busy)return;const token=job,revision=maskRevision;busy=true;$('detect').disabled=true;
+  status('Inspecting the room and its edges…');
+  try{
+    const quality=await availableQualityDetector(); if(!quality)throw new Error('Laptop detector offline. Keep the laptop and its testing connection running, then try again.'); if(quality)status('Finding the floor with high-quality detection…'); const refined=quality?await detectQuality(original):await runDetection(token);if(token!==job)return;
+    if(revision!==maskRevision){status('Kept your manual corrections. Run detection again if you want to replace them.');return;}
+    objectMask=refined.objects;remember();mask=refined.mask;planeAnchor=null;for(let y=0;y<canvas.height;y++){let count=0;for(let x=0;x<canvas.width;x++)if(mask[y*canvas.width+x]>127)count++;if(count>canvas.width*.01){planeAnchor=y;break;}}
+    if(boundary)for(let i=0;i<mask.length;i++)mask[i]=boundary[i]&&!objectMask[i]?255:0;
+    status(quality?'High-quality floor detection complete. Check fine furniture edges before saving.':'Room and edge checks complete. Review the result; use Add area or Erase area for any remaining corrections.');schedule();
+  }catch(e){if(token===job)status(e.message.startsWith('Laptop detector')||e.message.startsWith('No clear')?e.message:'Automatic detection is unavailable. Set the room boundary to mark the indoor floor.');}
+  finally{busy=false;$('detect').disabled=!room;if(token!==job&&room)detectFloor();}
+}
+function schedule(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;render()})}
+function render(){if(!original)return;const w=canvas.width,h=canvas.height;let out=new ImageData(new Uint8ClampedArray(original.data),w,h);
+if(textureLevels){if(lightRevision!==maskRevision){lightField=roomLight(original,mask);lightRevision=maskRevision;}out=new ImageData(renderFloor(original,mask,textureLevels,lightField,{scale:+$('scale').value/100,angle:+$('angle').value*Math.PI/180,depth:+$('depth').value/100,shade:+$('shade').value/100,compare:+$('compare').value/100,anchor:planeAnchor}),w,h);}
+ctx.putImageData(out,0,0);if(points.length){ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.strokeStyle='#ddf898';ctx.lineWidth=3;ctx.stroke();for(const p of points){ctx.beginPath();ctx.arc(p.x,p.y,5,0,Math.PI*2);ctx.fillStyle='#ddf898';ctx.fill();}}}
+function position(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height}}
+let lastPoint=null;function paint(p){const radius=+$('brush').value/2*canvas.width/canvas.getBoundingClientRect().width;const from=lastPoint||p,steps=Math.max(1,Math.ceil(Math.hypot(p.x-from.x,p.y-from.y)/Math.max(1,radius/2)));for(let s=0;s<=steps;s++){const xx=from.x+(p.x-from.x)*s/steps,yy=from.y+(p.y-from.y)*s/steps;for(let y=Math.max(0,Math.floor(yy-radius));y<Math.min(canvas.height,yy+radius);y++)for(let x=Math.max(0,Math.floor(xx-radius));x<Math.min(canvas.width,xx+radius);x++)if((x-xx)**2+(y-yy)**2<radius**2)mask[y*canvas.width+x]=mode==='erase'?0:(!boundary||boundary[y*canvas.width+x]?255:0)}lastPoint=p;schedule()}
+canvas.onpointerdown=e=>{if(!mode)return;e.preventDefault();const p=position(e);if(mode==='outline'){points.push(p);schedule();return}remember();drawing=true;lastPoint=null;canvas.setPointerCapture(e.pointerId);paint(p)};canvas.onpointermove=e=>{if(drawing)paint(position(e))};canvas.onpointerup=canvas.onpointercancel=()=>{drawing=false;lastPoint=null;maskRevision++;schedule()};
+$('finish').onclick=()=>{if(points.length<3){status('Tap at least three points around the floor.');return}remember();const c=makeCanvas(canvas.width,canvas.height),g=c.getContext('2d');g.beginPath();points.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();g.fillStyle='#fff';g.fill();const data=g.getImageData(0,0,c.width,c.height).data;boundary=new Uint8ClampedArray(mask.length);for(let i=0;i<mask.length;i++){boundary[i]=data[i*4+3];mask[i]=objectMask?.[i]?0:boundary[i];}setMode('');status('Indoor boundary applied. Corners are filled; detected furniture is protected. Use Add area or Erase area for fine corrections.');schedule()};$('cancel').onclick=()=>setMode('');['outline','add','erase'].forEach(id=>$(id).onclick=()=>setMode(mode===id?'':id));$('undo').onclick=()=>{if(history.length){const previous=history.pop();mask=previous.mask;boundary=previous.boundary;maskRevision++;$('undo').disabled=!history.length;schedule()}};$('detect').onclick=detectFloor;
+for(const id of ['roomInput','changeInput','cameraInput'])$(id).onchange=async e=>{try{const im=await fileImage(e.target.files[0]);if(im)await setRoom(im,'Your room')}catch(err){status(err.message)}finally{e.target.value=''}};
+$('demo').onclick=async()=>{try{$('demo').disabled=true;await setRoom(await loadImage('assets/room.jpg'),'Sample room')}catch(e){status(e.message)}finally{$('demo').disabled=false}};
+document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));cardList(b.dataset.filter)});
+function tab(custom){$('catalog').hidden=custom;$('custom').hidden=!custom;$('catalogTab').classList.toggle('selected',!custom);$('customTab').classList.toggle('selected',custom)}$('catalogTab').onclick=()=>tab(false);$('customTab').onclick=()=>tab(true);
+function cropRect(){const side=Math.min(customImage.width,customImage.height)/+$('cropZoom').value;return[(customImage.width-side)*+$('cropX').value/100,(customImage.height-side)*+$('cropY').value/100,side,side]}
+function drawCrop(){if(!customImage)return;const c=$('cropCanvas');c.width=260;c.height=260;c.getContext('2d').drawImage(customImage,...cropRect(),0,0,260,260)}
+$('textureInput').onchange=async e=>{try{const im=await fileImage(e.target.files[0]);if(!im)return;customImage=im;$('cropTools').hidden=false;$('cropZoom').value=1;$('cropX').value=$('cropY').value=50;drawCrop()}catch(err){status(err.message)}finally{e.target.value=''}};['cropZoom','cropX','cropY'].forEach(id=>$(id).oninput=drawCrop);
+$('applyCrop').onclick=()=>{if(!customImage)return;materialJob++;const c=makeCanvas(1024,1024),g=c.getContext('2d');g.drawImage(customImage,...cropRect(),0,0,1024,1024);texture=g.getImageData(0,0,1024,1024);textureLevels=texturePyramid(texture);current='custom';$('materialName').textContent='Your material';cardList(document.querySelector('[data-filter].active').dataset.filter);status(room?'Your material is applied to the selected floor.':'Material ready. Upload your room photo to preview it.');schedule()};
+['scale','angle','depth','shade'].forEach(id=>$(id).oninput=()=>{$(id+'Value').textContent=$(id).value+(id==='angle'?'°':'%');schedule()});$('compare').oninput=()=>{$('compareValue').textContent=$('compare').value+'% after';schedule()};
+$('save').onclick=()=>{if(!room)return;const old=points;points=[];render();canvas.toBlob(blob=>{points=old;schedule();if(!blob){status('Could not save the preview.');return}const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download='floor-studio-preview.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);status('Preview saved as an image.')},'image/png')};
+cardList();selectMaterial('oak');
+if(document.modelContext?.registerTool){try{Promise.resolve(document.modelContext.registerTool({name:'select_floor_material',description:'Select a catalog flooring finish and update the preview.',inputSchema:{type:'object',properties:{material:{type:'string',enum:materials.map(m=>m.id)}},required:['material'],additionalProperties:false},annotations:{readOnlyHint:false},execute:async input=>{if(!input||!materials.some(m=>m.id===input.material))throw new Error('Choose a valid catalog material');await selectMaterial(input.material);render();return{material:current,hasRoom:!!room}}})).catch(()=>{})}catch{}}
+

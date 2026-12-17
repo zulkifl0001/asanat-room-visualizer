@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {planePoint,renderFloor,texturePyramid,roomLight} from '../dist/floor-renderer.mjs';
+const a=planePoint(30,80,100,100,20,0),b=planePoint(30,80,100,100,20,1e-8);
+assert.ok(Math.hypot(a[0]-b[0],a[1]-b[1])<1e-5,'perspective remains continuous near zero');
+assert.deepEqual(a,[-20,-20]);
+const original={width:4,height:4,data:new Uint8ClampedArray(64).fill(200)},mask=new Uint8ClampedArray(16).fill(255);
+for(let i=3;i<64;i+=4)original.data[i]=255;
+const tex={width:4,height:4,data:new Uint8ClampedArray(original.data)};
+const levels=texturePyramid(tex),light=roomLight(original,mask);
+assert.equal(levels.length,3);
+assert.ok([...light].every(v=>Math.abs(v-1)<1e-5),'uniform floor retains neutral illumination');
+assert.deepEqual(renderFloor(original,mask,levels,light,{compare:0}),original.data,'before view preserves all pixels');
+mask.fill(0);assert.deepEqual(renderFloor(original,mask,levels,light),original.data,'outside mask remains original');
+console.log('Projection continuity, texture pyramid, neutral illumination and masking checks passed');

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Room Visualizer Lab</title>
+  <meta name="description" content="Test rug and wall-picture placement in a room photograph.">
+  <link rel="stylesheet" href="styles.css?v=32">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <span class="eyebrow">Prototype workspace</span>
+      <h1>Room Visualizer Lab</h1>
+    </div>
+    <span class="badge">Browser MVP</span>
+  </header>
+
+  <main>
+    <section class="workspace" aria-label="Room preview">
+      <div class="canvas-shell" id="canvasShell">
+        <canvas id="canvas" width="1200" height="800"></canvas>
+        <span id="roomProgress" role="status" hidden></span>
+        <div class="empty-state" id="emptyState">
+          <strong>Start with a room photograph</strong>
+          <span>Use a clear view of the floor or wall.</span>
+          <div class="empty-actions">
+            <label class="primary-button">Choose photo<input id="photoInput" type="file" accept="image/*"></label>
+            <label class="secondary-button">Take photo<input id="cameraInput" type="file" accept="image/*" capture="environment"></label>
+          </div>
+          <div class="preset-rooms-empty">
+            <span class="preset-label">Or choose a preset room:</span>
+            <div class="preset-button-group">
+              <button class="secondary-button preset-btn selected" id="sampleButton" data-room-preset="living" type="button">Living room</button>
+              <button class="secondary-button preset-btn" data-room-preset="dining" type="button">Dining room</button>
+              <button class="secondary-button preset-btn" data-room-preset="entryway" type="button">Modern entryway</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <span id="status">No room loaded</span>
+          <div class="room-selector-pills" id="roomSelectorPills" style="display: none;">
+            <button type="button" class="room-pill selected" data-room-preset="living">Living room</button>
+            <button type="button" class="room-pill" data-room-preset="dining">Dining room</button>
+            <button type="button" class="room-pill" data-room-preset="entryway">Entryway</button>
+          </div>
+        </div>
+        <div class="toolbar-right">
+          <button id="changePhoto" type="button">Choose photo</button>
+          <button id="resetButton" type="button">Reset placement</button>
+          <button id="downloadButton" type="button" disabled>Download PNG</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <section>
+        <span class="step">01</span>
+        <h2>Placement type</h2>
+        <div class="segmented" role="group" aria-label="Placement type">
+          <button class="selected" type="button" data-mode="rug">Rug</button>
+          <button type="button" data-mode="picture">Wall picture</button>
+        </div>
+
+        <div class="rug-layering-wrap" id="rugLayeringWrap">
+          <label class="control-subheading">Existing carpet placement</label>
+          <div class="segmented segmented-layer" role="group" aria-label="Carpet layering">
+            <button type="button" data-carpet-layer="over">Over existing carpet</button>
+            <button class="selected" type="button" data-carpet-layer="under">Under existing carpet</button>
+          </div>
+        </div>
+
+        <div class="picture-manager-wrap" id="pictureManagerWrap" style="display: none;">
+          <label class="control-subheading">Placed pictures (up to 3)</label>
+          <div class="picture-slots" id="pictureSlots">
+            <button class="picture-slot selected" type="button" data-slot="0">Picture 1</button>
+            <button class="picture-slot" type="button" data-slot="1" style="display: none;">Picture 2</button>
+            <button class="picture-slot" type="button" data-slot="2" style="display: none;">Picture 3</button>
+          </div>
+          <div class="picture-slot-actions">
+            <button type="button" id="addPictureButton">+ Add picture</button>
+            <button type="button" id="removePictureButton" style="display: none;">✕ Remove</button>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <span class="step">02</span>
+        <h2 id="productSectionTitle">Test product</h2>
+        <div class="products" id="products"></div>
+      </section>
+
+      <section>
+        <span class="step">03</span>
+        <h2>Fine tune</h2>
+        <div id="referenceBox">
+          <small id="scaleHint" role="status">Room scale is estimated.</small>
+          <details>
+            <summary>Set a known floor length</summary>
+            <p>Enter the distance between two points on the floor, then mark them in the photo. This improves the size estimate near those points.</p>
+            <label>Length in cm <input id="referenceLength" type="number" min="1" max="5000" step="any" required placeholder="e.g. 120"></label>
+            <button type="button" id="measure">Mark two points</button>
+          </details>
+          <details>
+            <summary>Use camera height</summary>
+            <p>Enter how high the camera lens was above the floor when you took the photo. The app still estimates the camera angle and perspective.</p>
+            <form id="cameraHeightForm">
+              <label>Camera height in cm <input id="cameraHeight" type="number" min="1" max="5000" step="any" required placeholder="e.g. 150"></label>
+              <button type="submit">Apply camera height</button>
+            </form>
+          </details>
+          <small id="scaleFitHint" role="status" hidden>The projection reduced the rug to fit this view. The displayed size is smaller than the requested size.</small>
+          <button type="button" id="clearScale" hidden>Clear reference</button>
+        </div>
+        <label>Size <output id="scaleOutput">100%</output><input id="scale" type="range" min="30" max="220" value="100"></label>
+        <label>Rotation <output id="rotationOutput">0°</output><input id="rotation" type="range" min="-180" max="180" value="0"></label>
+        <label>Perspective <output id="perspectiveOutput">65%</output><input id="perspective" type="range" min="25" max="100" value="65"></label>
+        <label>Blend <output id="opacityOutput">100%</output><input id="opacity" type="range" min="45" max="100" value="100"></label>
+        <label>Shadow <output id="shadowOutput">35%</output><input id="shadow" type="range" min="0" max="100" value="35"></label>
+        <button id="alignButton" type="button">Auto-align to room direction</button>
+        <button type="button" data-edit-mode="corners">Edit perspective corners</button>
+      </section>
+
+      <section>
+        <span class="step">04</span>
+        <h2>Foreground objects</h2>
+        <p class="section-copy" id="detectionStatus">Automatic detection starts when a room is loaded. Paint corrections if needed.</p>
+        <button id="detectButton" type="button">Detect floor and objects</button>
+        <div class="mask-actions">
+          <button type="button" data-edit-mode="move" class="selected">Move product</button>
+          <button type="button" data-edit-mode="protect">Protect</button>
+          <button type="button" data-edit-mode="unprotect">Erase</button>
+        </div>
+        <label>Brush size <output id="brushOutput">42px</output><input id="brush" type="range" min="8" max="140" value="42"></label>
+        <button id="clearMaskButton" type="button">Reset mask edits</button>
+      </section>
+
+      <details>
+        <summary>How to fit the product</summary>
+        <p>Click and drag any product to move it. Choose Edit perspective corners to reshape it. Use Protect to paint furniture back in front.</p>
+      </details>
+    </aside>
+  </main>
+
+  <script type="module" src="app.js?v=32"></script>
+</body>
+</html>
