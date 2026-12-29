@@ -10,7 +10,8 @@ import {
   calculatePictureFrameGeometry
 } from '../asanat-room-visualizer-web/wall-geometry.mjs';
 import {
-  findClearWallPosition
+  findClearWallPosition,
+  fitPictureToWall
 } from '../asanat-room-visualizer-web/placement-controller.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -706,4 +707,45 @@ test('Pass3-7: Broad clean frontal wall produces cohesive centered gallery pair 
   const minRightGap = frame1.rect.wallGeom.planeMaxX - Math.max(frame1.bounds.maxX, frame2.bounds.maxX);
   assert(minLeftGap >= seamPad, `Left corner gap ${minLeftGap.toFixed(1)} must be >= ${seamPad.toFixed(1)}`);
   assert(minRightGap >= seamPad, `Right corner gap ${minRightGap.toFixed(1)} must be >= ${seamPad.toFixed(1)}`);
+});
+
+test('Pass3-EdgeStopFit: dragging near open wall-plane edge with wallMask/ceilingMask stops cleanly at fit=1 without sudden 0.25 shrink', () => {
+  const w = 1200;
+  const h = 800;
+  const { floorMask, wallMask, ceilingMask } = buildCustomRoomMasks(w, h, (x) => {
+    if (x < 250) {
+      const t = x / 250;
+      return { ceilY: 80 + t * 80, floorY: 720 - t * 140 };
+    }
+    if (x <= 950) return { ceilY: 160, floorY: 580 };
+    const t = (x - 950) / 250;
+    return { ceilY: 160 - t * 80, floorY: 580 + t * 140 };
+  });
+  const wide = { id: 'picture-wide', mode: 'picture', widthCm: 90, heightCm: 60 };
+  const sharedOpts = {
+    product: wide,
+    scale: 150,
+    rotation: 0,
+    canvasWidth: w,
+    canvasHeight: h,
+    isSampleRoom: false,
+    floorMask,
+    floorHorizon: 580,
+    cameraHorizon: 380,
+    wallMask,
+    ceilingMask
+  };
+
+  // Dragging wide picture near the left & right edges of the frontal back wall (x=275, x=925)
+  for (const dragX of [275, 925]) {
+    const fitted = fitPictureToWall({ x: dragX, y: 340, ...sharedOpts });
+    assert.equal(fitted.fit, 1, `Dragging wide pic to x=${dragX} near open wall edge must keep fit=1 (got fit=${fitted.fit})`);
+    const frame = getFrameBounds(fitted.x, fitted.y, wide, { ...sharedOpts, scaleValue: 150 * fitted.fit });
+    assert.equal(frame.rect.wallGeom.yaw, 0, `Dragged pic at x=${dragX} must remain on frontal back wall`);
+    assert(
+      frame.bounds.minX >= frame.rect.wallGeom.planeMinX - 0.5 &&
+      frame.bounds.maxX <= frame.rect.wallGeom.planeMaxX + 0.5,
+      `Frame [${frame.bounds.minX.toFixed(1)}, ${frame.bounds.maxX.toFixed(1)}] must stay inside plane [${frame.rect.wallGeom.planeMinX.toFixed(1)}, ${frame.rect.wallGeom.planeMaxX.toFixed(1)}]`
+    );
+  }
 });
