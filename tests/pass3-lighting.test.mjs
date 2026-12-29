@@ -832,3 +832,38 @@ test('drawRug applies asymmetric dark-shadow gain (delta < 0 -> /255, delta >= 0
       `Edge-pile rimShade (0.91..1.0 over 3px) must darken border pixel below 0.94*interior (${Math.round(neutralR * 0.94)}), got ${borderR}`);
   });
 });
+
+test('Pass3-WallPictureBlackLift: drawWallPicture lifts pure blacks when light.blackLift > 0 while keeping dark-room blacks deep', () => {
+  withMockDocument(() => {
+    const w = 120, h = 100;
+    const artData = new Uint8ClampedArray(20 * 20 * 4);
+    for (let i = 0; i < artData.length; i += 4) artData.set([0, 0, 0, 255], i);
+    const art = { width: 20, height: 20, naturalWidth: 20, naturalHeight: 20, data: artData };
+    const quad = [{ x: 20, y: 20 }, { x: 100, y: 20 }, { x: 100, y: 80 }, { x: 20, y: 80 }];
+
+    const lData = new Uint8Array(40 * 40 * 4);
+    for (let i = 0; i < lData.length; i += 4) lData.set([128, 0, 128, 255], i);
+    const hazyLight = {
+      width: 40, height: 40,
+      data: lData,
+      ambientTint: [1, 1, 1], exposureScale: 1, lightDir: [0, 1],
+      grainAmount: 0, blackLift: 0.08, contrastScale: 0.98
+    };
+    const hazyCanvas = createMockCanvas(w, h);
+    drawWallPicture(hazyCanvas.getContext('2d'), {
+      image: art, quad, roomPixels: null, light: hazyLight,
+      frameColor: [20, 20, 20], opacity: 1
+    });
+    const liftedR = hazyCanvas.pixels[(50 * w + 60) * 4];
+    assert.ok(liftedR >= 18 && liftedR <= 24, `Expected blackLift=0.08 to lift #000000 to ~20, got ${liftedR}`);
+
+    const darkLight = { ...hazyLight, blackLift: 0, contrastScale: 1 };
+    const darkCanvas = createMockCanvas(w, h);
+    drawWallPicture(darkCanvas.getContext('2d'), {
+      image: art, quad, roomPixels: null, light: darkLight,
+      frameColor: [20, 20, 20], opacity: 1
+    });
+    const darkR = darkCanvas.pixels[(50 * w + 60) * 4];
+    assert.equal(darkR, 0, `Expected blackLift=0 to keep #000000 at 0, got ${darkR}`);
+  });
+});

@@ -11,7 +11,8 @@ import {
 } from '../asanat-room-visualizer-web/wall-geometry.mjs';
 import {
   findClearWallPosition,
-  fitPictureToWall
+  fitPictureToWall,
+  constrainPosition
 } from '../asanat-room-visualizer-web/placement-controller.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -748,4 +749,73 @@ test('Pass3-EdgeStopFit: dragging near open wall-plane edge with wallMask/ceilin
       `Frame [${frame.bounds.minX.toFixed(1)}, ${frame.bounds.maxX.toFixed(1)}] must stay inside plane [${frame.rect.wallGeom.planeMinX.toFixed(1)}, ${frame.rect.wallGeom.planeMaxX.toFixed(1)}]`
     );
   }
+});
+
+test('Pass3-MaskDrivenPreset: mask-driven presets clear lamp halos in auto-placement while allowing manual drag behind lamps', () => {
+  const w = 1200;
+  const h = 800;
+  const { floorMask, wallMask, ceilingMask } = buildCustomRoomMasks(w, h, (x) => {
+    if (x < 220) {
+      const t = x / 220;
+      return { ceilY: 70 + t * 70, floorY: 700 - t * 120 };
+    }
+    if (x <= 980) return { ceilY: 140, floorY: 580 };
+    const t = (x - 980) / 220;
+    return { ceilY: 140 - t * 70, floorY: 580 + t * 120 };
+  });
+
+  // Tall floor lamp in the middle of the back wall (x=560..630, y=310..580)
+  const occData = new Uint8ClampedArray(w * h * 4);
+  for (let y = 310; y < 580; y++) {
+    for (let x = 560; x < 630; x++) {
+      occData[(y * w + x) * 4 + 3] = 255;
+    }
+  }
+
+  // Auto-placement on mask-driven preset ('lounge') must avoid the lamp halo
+  const autoPos = findClearWallPosition({
+    canvasWidth: w,
+    canvasHeight: h,
+    isSampleRoom: false,
+    floorMask,
+    floorHorizon: 580,
+    cameraHorizon: 380,
+    wallMask,
+    ceilingMask,
+    occlusionMaskData: occData,
+    product: { id: 'asanat-tevhid-wide', mode: 'picture', widthCm: 80, heightCm: 60 },
+    presetId: 'lounge'
+  });
+  const autoFrame = getFrameBounds(autoPos.x, autoPos.y, { id: 'asanat-tevhid-wide', mode: 'picture', widthCm: 80, heightCm: 60 }, {
+    canvasWidth: w,
+    canvasHeight: h,
+    floorMask,
+    floorHorizon: 580,
+    cameraHorizon: 380,
+    wallMask,
+    ceilingMask
+  });
+  const overlapsLampHalo =
+    autoFrame.bounds.maxX > 552 && autoFrame.bounds.minX < 638 &&
+    autoFrame.bounds.maxY > 300;
+  assert.equal(overlapsLampHalo, false, `Auto-placed frame (${autoFrame.bounds.minX.toFixed(0)}..${autoFrame.bounds.maxX.toFixed(0)}, bottom ${autoFrame.bounds.maxY.toFixed(0)}) should clear lamp halo`);
+
+  // Manual dragging behind the lamp (x=595, y=360) must NOT be blocked by constrainPosition
+  const manualPos = constrainPosition({
+    mode: 'picture',
+    x: 595,
+    y: 360,
+    rect: { width: 120, height: 90, x: 595, y: 360 },
+    canvasWidth: w,
+    canvasHeight: h,
+    isSampleRoom: false,
+    floorMask,
+    floorHorizon: 580,
+    cameraHorizon: 380,
+    wallMask,
+    ceilingMask,
+    presetId: 'lounge',
+    product: { id: 'asanat-tevhid-wide', mode: 'picture', widthCm: 80, heightCm: 60 }
+  });
+  assert(Math.abs(manualPos.x - 595) <= 2 && Math.abs(manualPos.y - 360) <= 2, 'Manual drag behind lamp must stay allowed');
 });
