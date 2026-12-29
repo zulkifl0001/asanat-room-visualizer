@@ -305,7 +305,7 @@ async function runEdgeCaseVisualsAndGpuBench() {
         const infos = [];
         for (let i = 0; i < pics.length; i++) {
           const p = pics[i];
-          const wgRes = wg.wallGeometryAt(p.x, canvas.width, canvas.height, st.sampleRoom, st.floorMask, st.floorHorizon, st.currentPresetId, st.rugFloorHorizon);
+          const wgRes = wg.wallGeometryAt(p.x, canvas.width, canvas.height, st.sampleRoom, st.floorMask, st.floorHorizon, st.currentPresetId, st.rugFloorHorizon, st.objectMask, st.wallMask, st.ceilingMask);
           const rect = wg.computeProductDimensions({
             mode: 'picture',
             product: p.product,
@@ -319,7 +319,10 @@ async function runEdgeCaseVisualsAndGpuBench() {
             floorMask: st.floorMask,
             floorHorizon: st.floorHorizon,
             cameraHorizon: st.rugFloorHorizon,
-            presetId: st.currentPresetId
+            presetId: st.currentPresetId,
+            objectMask: st.objectMask,
+            wallMask: st.wallMask,
+            ceilingMask: st.ceilingMask
           });
           const fg = wg.calculatePictureFrameGeometry({
             product: p.product,
@@ -337,7 +340,10 @@ async function runEdgeCaseVisualsAndGpuBench() {
             cameraHorizon: st.rugFloorHorizon,
             presetId: st.currentPresetId,
             wallYawOverride: p.wallYaw ?? null,
-            depthCm: 2.2
+            depthCm: 2.2,
+            objectMask: st.objectMask,
+            wallMask: st.wallMask,
+            ceilingMask: st.ceilingMask
           });
           const allPts = [...fg.frontQuad, ...fg.backQuad];
           const bounds = {
@@ -794,14 +800,14 @@ async function runEdgeCaseVisualsAndGpuBench() {
     await captureEdgeCase('05-living-3pic-extreme-scale-rot.png', 'Living Room: 3 Plumb Pictures at extreme scale=200');
 
     // ------------------------------------------------------------------
-    // Edge Case 6: Dining extreme scale=200 plumb pictures + scaled/rotated rug + chair occlusion
+    // Edge Case 6: Minimalist Bedroom extreme scale=200 plumb pictures + scaled/rotated rug + bed occlusion
     // ------------------------------------------------------------------
-    await evalJs(`document.querySelector('[data-room-preset="dining"]').click()`);
-    await waitForReady({ presetId: 'dining', mode: 'picture', picCount: 3 });
+    await evalJs(`document.querySelector('[data-room-preset="bedroom"]').click()`);
+    await waitForReady({ presetId: 'bedroom', mode: 'picture', picCount: 3 });
     await evalJs(`(() => {
       const st = window.__visualizerState;
-      st.scale = 145;
-      st.rotation = 35;
+      st.scale = 135;
+      st.rotation = 25;
       st.placementTouched = true;
       for (let i = 0; i < st.pictures.length; i++) {
         st.activePictureIndex = i;
@@ -810,28 +816,27 @@ async function runEdgeCaseVisualsAndGpuBench() {
       }
     })()`);
     await wait(250);
-    await verifyPicturesInBrowser('06-dining');
-    const diningChairOcc = await evalJs(`(() => {
+    await verifyPicturesInBrowser('06-bedroom');
+    const bedroomOcc = await evalJs(`(() => {
       const st = window.__visualizerState;
-      const canvas = document.querySelector('#canvas');
-      const cx = Math.round(canvas.width * (1080 / 1200));
-      const cy = Math.round(canvas.height * (660 / 800));
-      const occVal = st.objectMask ? st.objectMask[cy * canvas.width + cx] : 0;
-      return { occVal, rugScale: st.scale, rugRot: st.rotation };
+      const m = st.objectMask;
+      let occCount = 0;
+      if (m) {
+        for (let i = 0; i < m.length; i++) if (m[i] > 128) occCount++;
+      }
+      return { occCount, rugScale: st.scale, rugRot: st.rotation };
     })()`);
-    assert(diningChairOcc.occVal > 128, `Dining foreground chair mask must occlude at (1080,660), got ${diningChairOcc.occVal}`);
-    assert.equal(diningChairOcc.rugRot, 35, 'Dining rug rotation must remain unlocked (35°)');
-    await captureEdgeCase('06-dining-extreme-pic-and-rug.png', 'Dining Room: Plumb extreme pictures (200%) + rug (145%/35°)');
+    assert(bedroomOcc.occCount > 10000, `Bedroom foreground bed mask must have rich occlusion, got ${bedroomOcc.occCount} px`);
+    assert.equal(bedroomOcc.rugRot, 25, 'Bedroom rug rotation must remain unlocked (25°)');
+    await captureEdgeCase('06-bedroom-extreme-pic-and-rug.png', 'Minimalist Bedroom: Plumb extreme pictures (200%) + rug (135%/25°)');
 
     // ------------------------------------------------------------------
-    // Edge Case 7 & 8: Entryway extreme plumb pictures + rug overlapping doormat (under vs over)
+    // Edge Case 7 & 8: Moody Lounge extreme plumb pictures + oblique rug + armchair occlusion
     // ------------------------------------------------------------------
-    await evalJs(`document.querySelector('[data-room-preset="entryway"]').click()`);
-    await waitForReady({ presetId: 'entryway', mode: 'picture', picCount: 3 });
+    await evalJs(`document.querySelector('[data-room-preset="lounge"]').click()`);
+    await waitForReady({ presetId: 'lounge', mode: 'picture', picCount: 3 });
     await evalJs(`(() => {
       const st = window.__visualizerState;
-      const canvas = document.querySelector('#canvas');
-      st.y = Math.round(canvas.height * 0.80);
       st.scale = 120;
       st.placementTouched = true;
       for (let i = 0; i < st.pictures.length; i++) {
@@ -839,38 +844,34 @@ async function runEdgeCaseVisualsAndGpuBench() {
         document.querySelector('#scale').value = 200;
         document.querySelector('#scale').dispatchEvent(new Event('input', { bubbles: true }));
       }
-      document.querySelector('[data-carpet-layer="under"]').click();
     })()`);
     await wait(250);
-    await verifyPicturesInBrowser('07-entryway');
-    await captureEdgeCase('07-entryway-extreme-pic-and-rug-under.png', 'Entryway: Plumb extreme pictures + rug overlapping doormat (UNDER)');
-    const doormatCenter = await evalJs(`(() => {
+    await verifyPicturesInBrowser('07-lounge');
+    const loungeOcc = await evalJs(`(() => {
       const st = window.__visualizerState;
-      const canvas = document.querySelector('#canvas');
-      const m = st.carpetMask;
-      let sx = 0, sy = 0, n = 0;
+      const m = st.objectMask;
+      let occCount = 0;
       if (m) {
-        for (let y = 0; y < canvas.height; y++) {
-          for (let x = 0; x < canvas.width; x++) {
-            if (m[y * canvas.width + x] > 128) { sx += x; sy += y; n++; }
-          }
-        }
+        for (let i = 0; i < m.length; i++) if (m[i] > 128) occCount++;
       }
-      return n > 0 ? { cx: Math.round(sx / n), cy: Math.round(sy / n) } : { cx: Math.round(canvas.width * 0.50), cy: Math.round(canvas.height * 0.815) };
+      return { occCount, floorDirection: st.floorDirection };
     })()`);
-    const entryUnderPatch = await sampleCanvasPatch(doormatCenter.cx, doormatCenter.cy, 8);
+    assert(loungeOcc.occCount > 10000, `Lounge furniture mask must have rich occlusion, got ${loungeOcc.occCount} px`);
+    await captureEdgeCase('07-lounge-extreme-pic-and-rug.png', 'Moody Lounge: Plumb extreme pictures (200%) + oblique rug');
 
-    await evalJs(`document.querySelector('[data-carpet-layer="over"]').click()`);
+    await evalJs(`(() => {
+      document.querySelector('[data-mode="rug"]').click();
+      document.querySelector('[data-id="rug-blue"]').click();
+    })()`);
+    await waitForReady({ presetId: 'lounge', mode: 'rug', rugId: 'rug-blue' });
     await wait(250);
-    await captureEdgeCase('08-entryway-rug-over-doormat.png', 'Entryway: Rug overlapping doormat (OVER)');
-    const entryOverPatch = await sampleCanvasPatch(doormatCenter.cx, doormatCenter.cy, 8);
-    const entryCarpetDelta = Math.abs(entryOverPatch[0] - entryUnderPatch[0]) +
-      Math.abs(entryOverPatch[1] - entryUnderPatch[1]) +
-      Math.abs(entryOverPatch[2] - entryUnderPatch[2]);
-    assert(entryCarpetDelta > 30, `Entryway under vs over doormat must differ visibly (delta=${entryCarpetDelta})`);
+    await captureEdgeCase('08-lounge-rug-indigo.png', 'Moody Lounge: Indigo Medallion rug');
 
     // Verify all 6 catalog SKUs load cleanly with zero network errors
-    await evalJs(`document.querySelector('[data-room-preset="living"]').click()`);
+    await evalJs(`(() => {
+      document.querySelector('[data-room-preset="living"]').click();
+      document.querySelector('[data-mode="picture"]').click();
+    })()`);
     await waitForReady({ presetId: 'living', mode: 'picture' });
     for (const pid of ['picture-portrait', 'picture-wide', 'picture-square']) {
       await evalJs(`document.querySelector('[data-id="${pid}"]').click()`);
@@ -992,11 +993,11 @@ async function runEdgeCaseVisualsAndGpuBench() {
       }
 
       presetSwitches = {
-        coldLivingToDining: await measureSwitch('dining'),
-        coldDiningToEntryway: await measureSwitch('entryway'),
-        warmEntrywayToLiving: await measureSwitch('living'),
-        warmLivingToDining: await measureSwitch('dining'),
-        warmDiningToEntryway: await measureSwitch('entryway')
+        coldLivingToBedroom: await measureSwitch('bedroom'),
+        coldBedroomToLounge: await measureSwitch('lounge'),
+        warmLoungeToLiving: await measureSwitch('living'),
+        warmLivingToBedroom: await measureSwitch('bedroom'),
+        warmBedroomToLounge: await measureSwitch('lounge')
       };
     }
 
@@ -1356,9 +1357,9 @@ try {
     '03-living-rug-blue-indigo.png',
     '04-living-rug-ivory-neutral.png',
     '05-living-3pic-extreme-scale-rot.png',
-    '06-dining-extreme-pic-and-rug.png',
-    '07-entryway-extreme-pic-and-rug-under.png',
-    '08-entryway-rug-over-doormat.png',
+    '06-bedroom-extreme-pic-and-rug.png',
+    '07-lounge-extreme-pic-and-rug.png',
+    '08-lounge-rug-indigo.png',
     '09-custom-unseen-room.png'
   ];
   for (const fname of expectedEdgePngs) {

@@ -59,14 +59,22 @@ test('ROOM_PRESETS room images and bundled masks exist on disk and site-worker s
  const webRoot = path.join(repoRoot, 'asanat-room-visualizer-web');
  const presetAssets = [
   'assets/sample-room.jpg',
-  'assets/room-dining.webp',
-  'assets/room-entryway.webp',
-  'assets/masks/dining-floor.png',
-  'assets/masks/dining-objects.png',
-  'assets/masks/dining-carpets.png',
-  'assets/masks/entryway-floor.png',
-  'assets/masks/entryway-objects.png',
-  'assets/masks/entryway-carpets.png'
+  'assets/room-bedroom.webp',
+  'assets/room-lounge.webp',
+  'assets/masks/bedroom-floor.png',
+  'assets/masks/bedroom-objects.png',
+  'assets/masks/bedroom-carpets.png',
+  'assets/masks/bedroom-walls.png',
+  'assets/masks/bedroom-ceiling.png',
+  'assets/masks/bedroom-windows.png',
+  'assets/masks/bedroom-doors.png',
+  'assets/masks/lounge-floor.png',
+  'assets/masks/lounge-objects.png',
+  'assets/masks/lounge-carpets.png',
+  'assets/masks/lounge-walls.png',
+  'assets/masks/lounge-ceiling.png',
+  'assets/masks/lounge-windows.png',
+  'assets/masks/lounge-doors.png'
  ];
 
  for (const relPath of presetAssets) {
@@ -75,21 +83,21 @@ test('ROOM_PRESETS room images and bundled masks exist on disk and site-worker s
   assert.ok(fs.statSync(fullPath).size > 0, `Empty preset asset: ${fullPath}`);
  }
 
- const diningBytes = fs.readFileSync(path.join(webRoot, 'assets/room-dining.webp'));
- const diningWorker = createWorker({
-  '/assets/room-dining.webp': {
+ const bedroomBytes = fs.readFileSync(path.join(webRoot, 'assets/room-bedroom.webp'));
+ const bedroomWorker = createWorker({
+  '/assets/room-bedroom.webp': {
    type: 'image/webp',
-   data: diningBytes.subarray(0, 64).toString('base64')
+   data: bedroomBytes.subarray(0, 64).toString('base64')
   }
  });
 
- const getRes = await diningWorker.fetch(new Request('https://floor.test/assets/room-dining.webp'), {});
+ const getRes = await bedroomWorker.fetch(new Request('https://floor.test/assets/room-bedroom.webp'), {});
  assert.equal(getRes.status, 200);
  assert.equal(getRes.headers.get('Content-Type'), 'image/webp');
  assert.equal(getRes.headers.get('X-Content-Type-Options'), 'nosniff');
- assert.deepEqual(new Uint8Array(await getRes.arrayBuffer()), new Uint8Array(diningBytes.subarray(0, 64)));
+ assert.deepEqual(new Uint8Array(await getRes.arrayBuffer()), new Uint8Array(bedroomBytes.subarray(0, 64)));
 
- const headRes = await diningWorker.fetch(new Request('https://floor.test/assets/room-dining.webp', { method: 'HEAD' }), {});
+ const headRes = await bedroomWorker.fetch(new Request('https://floor.test/assets/room-bedroom.webp', { method: 'HEAD' }), {});
  assert.equal(headRes.status, 200);
  assert.equal(headRes.headers.get('Content-Type'), 'image/webp');
 });

@@ -170,7 +170,7 @@ async function run() {
         for (let i = 0; i < st.pictures.length; i++) {
           const p = st.pictures[i];
           if (p.rotation !== 0) issues.push('pic ' + i + ' rotation=' + p.rotation);
-          const wgRes = wg.wallGeometryAt(p.x, canvas.width, canvas.height, st.sampleRoom, st.floorMask, st.floorHorizon, st.currentPresetId);
+          const wgRes = wg.wallGeometryAt(p.x, canvas.width, canvas.height, st.sampleRoom, st.floorMask, st.floorHorizon, st.currentPresetId, st.rugFloorHorizon, st.objectMask, st.wallMask, st.ceilingMask);
           const rect = wg.computeProductDimensions({
             mode: 'picture',
             product: p.product,
@@ -183,7 +183,11 @@ async function run() {
             isSampleRoom: st.sampleRoom,
             floorMask: st.floorMask,
             floorHorizon: st.floorHorizon,
-            presetId: st.currentPresetId
+            cameraHorizon: st.rugFloorHorizon,
+            presetId: st.currentPresetId,
+            objectMask: st.objectMask,
+            wallMask: st.wallMask,
+            ceilingMask: st.ceilingMask
           });
           const fg = wg.calculatePictureFrameGeometry({
             product: p.product,
@@ -201,7 +205,10 @@ async function run() {
             cameraHorizon: st.rugFloorHorizon,
             presetId: st.currentPresetId,
             wallYawOverride: p.wallYaw ?? null,
-            depthCm: 2.2
+            depthCm: 2.2,
+            objectMask: st.objectMask,
+            wallMask: st.wallMask,
+            ceilingMask: st.ceilingMask
           });
           for (const q of [fg.frontQuad, fg.backQuad]) {
             if (Math.abs(q[3].x - q[0].x) > 1.0 || Math.abs(q[2].x - q[1].x) > 1.0) {
@@ -243,21 +250,21 @@ async function run() {
   await assertPlumbAndSinglePlane('04-living-3pic');
   await captureCanvas('04-multi-picture-3-walls.png', 'Living Room: 3 Wall pictures across room');
 
-  // 5. Audit Scene 5: Dining Room Preset
+  // 5. Audit Scene 5: Minimalist Bedroom Preset
   await send('Runtime.evaluate', {
-    expression: `document.querySelector('[data-room-preset="dining"]').click();`
+    expression: `document.querySelector('[data-room-preset="bedroom"]').click();`
   });
-  await waitForReady('dining', 'picture', 3);
-  await assertPlumbAndSinglePlane('05-dining-3pic');
-  await captureCanvas('05-dining-room-preset.png', 'Dining Room Preset with placed art');
+  await waitForReady('bedroom', 'picture', 3);
+  await assertPlumbAndSinglePlane('05-bedroom-3pic');
+  await captureCanvas('05-bedroom-preset.png', 'Minimalist Bedroom Preset with placed art');
 
-  // 6. Audit Scene 6: Modern Entryway Preset
+  // 6. Audit Scene 6: Moody Lounge Preset
   await send('Runtime.evaluate', {
-    expression: `document.querySelector('[data-room-preset="entryway"]').click();`
+    expression: `document.querySelector('[data-room-preset="lounge"]').click();`
   });
-  await waitForReady('entryway', 'picture', 3);
-  await assertPlumbAndSinglePlane('06-entryway-3pic');
-  await captureCanvas('06-entryway-preset.png', 'Modern Entryway Preset with placed art');
+  await waitForReady('lounge', 'picture', 3);
+  await assertPlumbAndSinglePlane('06-lounge-3pic');
+  await captureCanvas('06-lounge-preset.png', 'Moody Lounge Preset with placed art');
 
   assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')}`);
   assert.equal(failedUrls.length, 0, `Failed requests: ${failedUrls.join(', ')}`);
