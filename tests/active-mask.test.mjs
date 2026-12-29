@@ -235,3 +235,75 @@ test('active worker rejects a scene with no floor support', async () => {
     /No clear floor found/,
   );
 });
+
+test('tiny stray carpet specks do not block fallback carpet recovery', () => {
+  const {result, pixels, width, height} = textureFixture('rug');
+  for (let y = 10; y < 16; y++) {
+    for (let x = 10; x < 20; x++) result.carpets[y * width + x] = 255;
+  }
+  inferPatternedCarpet(result, pixels, width, height);
+  assert.equal(result.carpets[88 * width + 90], 255);
+  assert.equal(result.carpets[10 * width + 12], 0, 'stray speck is cleared when fallback recovers rug');
+});
+
+test('majority-floor mottled brown rug under chair legs is recovered while wood edges stay bare', () => {
+  const w = 300;
+  const h = 200;
+  const makeMask = () => new Uint8ClampedArray(w * h);
+  const result = {mask: makeMask().fill(255), objects: makeMask(), windows: makeMask(), carpets: makeMask()};
+  const pixels = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const onWood = x < 36 || x >= 264 || y < 22;
+      if (onWood) {
+        const plank = (x % 18 < 2) ? 8 : 0;
+        pixels.set([220 - plank, 184 - plank, 140 - plank, 255], i * 4);
+      } else {
+        const mottle = ((Math.imul(x + 11, y + 7) % 53) < 26) ? 18 : -18;
+        pixels.set([88 + mottle, 64 + mottle, 44 + mottle, 255], i * 4);
+      }
+      // Wide dining-chair leg occlusions (up to 36px wide) splitting rug center from wood-bordered sides
+      if ((x >= 95 && x < 131 && y >= 15 && y < 195) || (x >= 185 && x < 200 && y >= 50 && y < 165)) {
+        result.objects[i] = 255;
+        result.mask[i] = 0;
+      }
+    }
+  }
+  inferPatternedCarpet(result, pixels, w, h);
+  assert.equal(result.carpets[100 * w + 150], 255, 'center of mottled brown rug is recovered');
+  assert.equal(result.carpets[100 * w + 70], 255, 'left side across chair leg is recovered');
+  assert.equal(result.carpets[100 * w + 15], 0, 'exposed honey wood edge stays bare');
+  assert.equal(result.carpets[100 * w + 110], 0, 'chair leg stays excluded');
+});
+
+test('solid low-contrast tonal rug is recovered while smooth lighting gradient on bare wood is rejected', () => {
+  const w = 240;
+  const h = 180;
+  const makeMask = () => new Uint8ClampedArray(w * h);
+  const rugRes = {mask: makeMask().fill(255), objects: makeMask(), windows: makeMask(), carpets: makeMask()};
+  const rugPx = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const inRug = x >= 60 && x < 180 && y >= 45 && y < 135;
+      if (inRug) rugPx.set([92, 68, 52, 255], i * 4);
+      else rugPx.set([212, 178, 132, 255], i * 4);
+    }
+  }
+  inferPatternedCarpet(rugRes, rugPx, w, h);
+  assert.equal(rugRes.carpets[90 * w + 120], 255, 'solid tonal rug center recovered');
+  assert.equal(rugRes.carpets[90 * w + 20], 0, 'surrounding wood stays bare');
+
+  const gradRes = {mask: makeMask().fill(255), objects: makeMask(), windows: makeMask(), carpets: makeMask()};
+  const gradPx = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const t = x / (w - 1);
+      const scale = 0.55 + 0.45 * t;
+      gradPx.set([Math.round(212 * scale), Math.round(178 * scale), Math.round(132 * scale), 255], (y * w + x) * 4);
+    }
+  }
+  inferPatternedCarpet(gradRes, gradPx, w, h);
+  assert.equal(gradRes.carpets.some(Boolean), false, 'smooth lighting gradient on wood is not marked as rug');
+});
